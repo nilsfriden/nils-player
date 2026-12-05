@@ -15,7 +15,7 @@ Plays everything FFmpeg decodes, including ProRes (all variants) and HAP / HAP A
 - **Top bar:** source timecode (SRC, or REL counted from zero if the file has none) and
   frame number on the left; resolution, frame rate, codec and audio channels on the right.
 - **Picture:** nothing is ever drawn on it. No OSC, no OSD messages.
-- **Bottom bar:** scrub bar (click or drag; hover shows the timecode), buttons
+- **Bottom bar:** scrub bar (click to jump, hold and drag to scrub; hover shows the timecode), buttons
   (start, step back, J, play/pause, L, step forward, end), shuttle state, duration.
 - **M:** full MediaInfo report in a side panel. The picture shrinks instead of being covered.
 - Both bars stay visible in fullscreen and are clickable.
@@ -62,6 +62,8 @@ mpv/FFmpeg can't decode .CRM, so the player plays the clip's proxy instead:
 | f, double-click picture | Fullscreen |
 
 ## Changes
+- v1.8: hold and drag the slider to scrub: the picture follows the mouse, playback pauses while
+  held and continues on release. Dragging inside the window no longer moves the window.
 - v1.7: click the timecode (or press T) to switch between the file's own timecode (SRC) and
   elapsed time from the start (REL). The label turns orange while REL overrides a file's timecode.
 - v1.6: clicking or dragging the playhead (and the start/end buttons) no longer stops playback;
@@ -93,6 +95,8 @@ Needs Go, zip, binutils-mingw-w64 (windres) and Wine (to stamp the icon into mpv
 2. Put `MediaInfo.dll` and `License.html` in `$DL/mi/pymediainfo/` (for example from the
    `pymediainfo` win_amd64 wheel on PyPI, or the MediaInfo DLL download).
 3. Run `DL=/path/to/downloads ./build.sh`. Output: `dist/Nils-Player.exe`.
+   If `mpv.exe` already carries the icon (for example taken from a previous release), add
+   `SKIP_SETICON=1` and Wine isn't needed.
 
 ## Licence
 Nils-Player is licensed under the GNU General Public License v3.0 (see `LICENSE`).

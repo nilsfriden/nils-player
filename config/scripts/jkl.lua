@@ -1,4 +1,4 @@
--- jkl.lua - JKL shuttle + frame stepping for mpv - v1.7
+-- jkl.lua - JKL shuttle + frame stepping for mpv - v1.8
 
 local speeds = {1, 2, 4, 8}
 local dir = 0   -- 1 = forward, -1 = backward, 0 = stopped
@@ -71,6 +71,24 @@ mp.register_event("file-loaded", function()
     dir, idx = 0, 0
     mp.set_property_number("speed", 1)
     set_forward_dir()
+end)
+
+-- Scrubbing (review-ui.lua): pause while the playhead is held, then carry on
+-- exactly as before - same speed, direction and shuttle step - if it was playing.
+local held = nil
+mp.register_script_message("scrub-begin", function()
+    if held then return end
+    held = {paused = mp.get_property_bool("pause"), dir = dir, idx = idx}
+    mp.set_property_bool("pause", true)
+end)
+mp.register_script_message("scrub-end", function()
+    if not held then return end
+    local h = held
+    held = nil
+    if not h.paused then
+        dir, idx = h.dir, h.idx
+        mp.set_property_bool("pause", false)
+    end
 end)
 
 mp.add_key_binding(nil, "forward", function() shuttle(1) end)

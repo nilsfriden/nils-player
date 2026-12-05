@@ -1,4 +1,4 @@
--- review-ui.lua - fixed info bar + transport bar for mpv - v1.7
+-- review-ui.lua - fixed info bar + transport bar for mpv - v1.8
 --
 -- The picture is never covered: the script reserves a strip above and below the
 -- video (video-margin-ratio-*) and draws only inside those strips.
@@ -606,11 +606,30 @@ mp.add_key_binding(nil, "mediainfo", function()
 end)
 
 -- ---------------------------------------------------------------- mouse
-local function seek_to_x(x)
+-- Codecs where every frame is a keyframe: exact seeks are cheap, so scrubbing is exact.
+-- Others (H.264, H.265 ...) scrub on keyframes and land exactly on release.
+local INTRA = {prores = true, hap = true, dnxhd = true, mjpeg = true, cfhd = true,
+    dxv = true, png = true, rawvideo = true, v210 = true, v410 = true, r210 = true,
+    jpeg2000 = true, ffv1 = true, utvideo = true, huffyuv = true, qtrle = true,
+    tiff = true, exr = true, dpx = true}
+
+local function scrub_flags()
+    local v = mp.get_property_native("current-tracks/video")
+    if not v or v.albumart or INTRA[v.codec or ""] then return "exact" end
+    return "keyframes"
+end
+
+local scrub_last = nil
+local function seek_to_x(x, flags)
     local dur = mp.get_property_number("duration")
     if not dur or dur <= 0 then return end
     local frac = math.min(1, math.max(0, (x - L.scrub[1]) / (L.scrub[3] - L.scrub[1])))
-    mp.commandv("no-osd", "seek", frac * 100, "absolute-percent", "exact")
+    flags = flags or "exact"
+    -- skip repeats of the same spot while the mouse moves less than a pixel
+    if flags ~= "exact" or scrub_last ~= frac then
+        mp.commandv("no-osd", "seek", frac * 100, "absolute-percent", flags)
+    end
+    scrub_last = frac
 end
 
 local actions = {
@@ -630,16 +649,25 @@ local function on_click(t)
             return
         end
         if in_box(L.scrub, mouse.x, mouse.y) then
-            -- jump (and drag) without changing play state: playing keeps playing
+            -- scrub: pause while held, picture follows the mouse; play state is
+            -- restored on release (jkl.lua keeps speed and direction)
             drag = true
-            seek_to_x(mouse.x)
+            scrub_last = nil
+            mp.commandv("script-message-to", "jkl", "scrub-begin")
+            seek_to_x(mouse.x, scrub_flags())
             return
         end
         for _, b in ipairs(L.buttons) do
             if in_box(b.box, mouse.x, mouse.y) then actions[b.name]() return end
         end
     elseif t.event == "up" then
-        drag = false
+        if drag then
+            drag = false
+            -- land frame-accurately where the mouse was let go, then resume
+            scrub_last = nil
+            seek_to_x(mouse.x, "exact")
+            mp.commandv("script-message-to", "jkl", "scrub-end")
+        end
         render()
     end
 end
@@ -668,7 +696,7 @@ end
 mp.observe_property("mouse-pos", "native", function(_, m)
     if not m then return end
     mouse.x, mouse.y = m.hover == false and -1 or m.x, m.hover == false and -1 or m.y
-    if drag then seek_to_x(m.x) end
+    if drag then seek_to_x(m.x, scrub_flags()) end
     local in_ui = in_box(L.top, mouse.x, mouse.y) or in_box(L.bot, mouse.x, mouse.y)
         or (panel.open and in_box(L.panel, mouse.x, mouse.y))
     set_ui_bindings(in_ui or drag)

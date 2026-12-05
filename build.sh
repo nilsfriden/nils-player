@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# build.sh - Nils-Player v1.7
+# build.sh - Nils-Player v1.8
 # Builds dist/Nils-Player.exe (single file) from:
-#   (needs Wine to stamp the icon into mpv.exe; set WINE=/path/to/wine64 if needed)
+#   (needs Wine to stamp the icon into mpv.exe; set WINE=/path/to/wine64 if needed,
+#    or SKIP_SETICON=1 when mpv.exe already carries the icon, e.g. taken from a previous release)
 #   $DL/mpvx/            unpacked mpv Windows build (zhongfly/mpv-winbuild, x86_64)
 #   $DL/mi/pymediainfo/  MediaInfo.dll + License.html
 #   ./config/            portable_config (mpv.conf, input.conf, scripts/)
@@ -18,10 +19,14 @@ echo "== helper"
 
 echo "== payload"
 cp "$DL/mpvx/mpv.exe" "$STAGE/"
-echo "== icon into mpv.exe (window + taskbar icon)"
-(cd seticon && [ -f go.mod ] || go mod init seticon >/dev/null 2>&1; go build -trimpath -o "$STAGE/seticon.exe" .)
-WINEDEBUG=-all ${WINE:-wine} "$STAGE/seticon.exe" "$STAGE/mpv.exe" icon/nils-player.ico 2>/dev/null | tail -1
-rm -f "$STAGE/seticon.exe"
+if [ "${SKIP_SETICON:-0}" = "1" ]; then
+  echo "== icon into mpv.exe skipped (SKIP_SETICON=1: mpv.exe already carries the icon)"
+else
+  echo "== icon into mpv.exe (window + taskbar icon)"
+  (cd seticon && [ -f go.mod ] || go mod init seticon >/dev/null 2>&1; go build -trimpath -o "$STAGE/seticon.exe" .)
+  WINEDEBUG=-all ${WINE:-wine} "$STAGE/seticon.exe" "$STAGE/mpv.exe" icon/nils-player.ico 2>/dev/null | tail -1
+  rm -f "$STAGE/seticon.exe"
+fi
 mkdir -p "$STAGE/mpv" "$STAGE/licenses"
 cp "$DL/mpvx/mpv/fonts.conf" "$STAGE/mpv/"
 cp -r "$DL/mpvx/doc/." "$STAGE/licenses/mpv-doc/" 2>/dev/null || true
@@ -31,7 +36,7 @@ cp -r config "$STAGE/portable_config"
 rm -f launcher/payload.zip
 (cd "$STAGE" && zip -q -r -9 "$OLDPWD/launcher/payload.zip" .)
 
-BUILD_ID="v1.7-$(sha256sum launcher/payload.zip | cut -c1-12)"
+BUILD_ID="v1.8-$(sha256sum launcher/payload.zip | cut -c1-12)"
 echo "== resources"
 cp icon/nils-player.ico launcher/app.ico
 (cd launcher && x86_64-w64-mingw32-windres --preprocessor=cpp --preprocessor-arg=-P -O coff -i app.rc -o rsrc_windows_amd64.syso)

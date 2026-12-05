@@ -1,4 +1,4 @@
-// seticon - v1.7 (build tool, runs under Windows or Wine)
+// seticon - v1.8 (build tool, runs under Windows or Wine)
 // Replaces the icon of an exe: writes each image of an .ico as RT_ICON and
 // rewrites the named icon group (mpv uses "IDI_ICON1" for its window/taskbar icon).
 //
