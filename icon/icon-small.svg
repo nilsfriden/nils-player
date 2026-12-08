@@ -1,5 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
-  <rect x="0" y="0" width="16" height="16" rx="3" fill="#26262a" shape-rendering="geometricPrecision"/>
-  <rect x="3" y="3" width="3" height="10" fill="#ff9b2e"/>
-  <path d="M7 3 L14 8 L7 13 Z" fill="#ff9b2e" shape-rendering="geometricPrecision"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<rect x="1" y="1" width="254" height="254" rx="56" fill="#16181D" stroke="#2A2D33" stroke-width="2"/>
+<rect x="52" y="40" width="30" height="116" rx="13" fill="#ECEAE5"/>
+<polygon points="118,52 118,144 194,98" fill="#ECEAE5" stroke="#ECEAE5" stroke-width="26" stroke-linejoin="round"/>
+<circle cx="68" cy="212" r="19" fill="#F2A541"/>
+<circle cx="128" cy="212" r="15" fill="#818181"/>
+<circle cx="188" cy="212" r="15" fill="#818181"/>
 </svg>

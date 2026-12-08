@@ -1,4 +1,4 @@
-// mi-helper - v1.8
+// mi-helper - v1.9
 // Small console tool that talks to MediaInfo.dll (next to this exe).
 //
 //   mi-helper report <file>   full MediaInfo text report

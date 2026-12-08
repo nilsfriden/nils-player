@@ -1,4 +1,4 @@
--- review-ui.lua - fixed info bar + transport bar for mpv - v1.8
+-- review-ui.lua - fixed info bar + transport bar for mpv - v1.9
 --
 -- The picture is never covered: the script reserves a strip above and below the
 -- video (video-margin-ratio-*) and draws only inside those strips.
@@ -13,18 +13,26 @@
 local ov = mp.create_osd_overlay("ass-events")
 
 -- ---------------------------------------------------------------- style
+-- Family colors (Nils Apps design system), written blue-green-red
 local C = {
-    bar    = "&H161616&",
-    sep    = "&H2C2C2C&",
-    text   = "&HE6E6E6&",
-    dim    = "&H8A8A8A&",
-    accent = "&H2E9BFF&",   -- orange (BGR)
-    track  = "&H3A3A3A&",
-    played = "&H787878&",
-    hover  = "&H303030&",
-    panel  = "&H101010&",
+    bar    = "&H1D1816&",
+    panel  = "&H0E0C0B&",
+    sep    = "&H332D2A&",
+    hover  = "&H37302C&",
+    track  = "&H443D3A&",   -- scrub track, pressed button, shuttle button that is on
+    played = "&HA09B9A&",
+    text   = "&HE5EAEC&",
+    dim    = "&HA09B9A&",
+    accent = "&H41A5F2&",   -- playhead, and labels that say you are not seeing the original
+    warn   = "&H6AC4F0&",
+    err    = "&H969AF1&",
 }
-local FONT = "Consolas"
+-- Bundled in portable_config/fonts. A font size in ASS is the line height, 1.565 times the
+-- size of the letters, and every character is 0.6 wide: so text widths can be calculated.
+local FONT = "JetBrains Mono"
+local LINE = 1.565
+local TITLE_FONT = "Jost SemiBold"
+local VERSION = "v1.9"
 
 -- ---------------------------------------------------------------- state
 local W, H, S = 0, 0, 1
@@ -33,6 +41,7 @@ local clip = {}               -- per-file info
 local panel = {open = false, lines = {}, top = 1, page = 1}
 local mouse = {x = -1, y = -1}
 local drag = false
+local pressed = nil           -- transport button being held down
 local tc_elapsed = false      -- true: show elapsed time from 00:00:00:00 instead of the file's timecode
 
 -- timecode base and label for the current display mode
@@ -51,7 +60,25 @@ local margins = {t = -1, b = -1, r = -1}
 
 -- ---------------------------------------------------------------- helpers
 local function esc(s)
-    return (tostring(s):gsub("\\", "\\\\"):gsub("{", "\\{"):gsub("}", "\\}"))
+    return mp.command_native({"escape-ass", tostring(s)})
+end
+
+local CHAR = "[%z\1-\127\194-\244][\128-\191]*"
+local function len(s)
+    local _, n = s:gsub(CHAR, "")
+    return n
+end
+local function width(s, size) return len(s) * size * 0.6 / LINE end
+
+-- Cut a text to a width, ending in an ellipsis
+local function shorten(s, size, w)
+    if width(s, size) <= w then return s end
+    local keep, out = math.floor(w / width("x", size)) - 1, {}
+    for ch in s:gmatch(CHAR) do
+        if #out >= keep then break end
+        out[#out + 1] = ch
+    end
+    return keep > 0 and table.concat(out) .. "\226\128\166" or ""
 end
 
 local function r(n) return math.floor(n + 0.5) end
@@ -67,7 +94,7 @@ end
 
 local function text(x, y, an, size, col, s, clip_rect)
     local c = clip_rect and string.format("\\clip(%d,%d,%d,%d)", clip_rect[1], clip_rect[2], clip_rect[3], clip_rect[4]) or ""
-    return string.format("{\\an%d\\pos(%d,%d)\\fn%s\\fs%d\\bord0\\shad0\\1c%s%s}%s",
+    return string.format("{\\q2\\an%d\\pos(%d,%d)\\fn%s\\fs%d\\bord0\\shad0\\1c%s%s}%s",
         an, x, y, FONT, size, col, c, esc(s))
 end
 
@@ -123,6 +150,7 @@ end
 local utils = require "mp.utils"
 local proxy = {}              -- per load: raw = CRM path, file = proxy path, missing = clip name
 local notice = nil            -- shown in the top bar when nothing could be played
+local opened = ""             -- the file being loaded, for that message
 local PROXY_EXT = {mov = true, mp4 = true, mxf = true, m4v = true}
 
 local function ext_of(p) return (p:match("%.([^.\\/]+)$") or ""):lower() end
@@ -165,6 +193,7 @@ end
 mp.add_hook("on_load", 50, function()
     proxy = {}
     local p = mp.get_property("stream-open-filename") or ""
+    opened = p
     if is_url(p) then return end
     if is_crm(p) then
         proxy.raw = p
@@ -226,7 +255,7 @@ local function audio_summary()
     end
     if n == 0 then return "no audio" end
     if n == 1 then return ch .. " ch" end
-    return string.format("%d ch / %d trk", ch, n)
+    return string.format("%d ch in %d tracks", ch, n)
 end
 
 -- Audio-only files have no frame rate: timecode is shown at this rate.
@@ -253,7 +282,7 @@ local function audio_details()
         parts[#parts + 1] = codec:upper()
     end
     parts[#parts + 1] = audio_summary()
-    return table.concat(parts, "    ")
+    return parts
 end
 
 local function load_clip_info()
@@ -346,17 +375,19 @@ local function layout()
     L.top_h = r(30 * S)
     L.bot_h = r(74 * S)
     L.pad = r(12 * S)
-    L.fs = r(17 * S)
-    L.fs_small = r(15 * S)
+    L.fs = r(13 * LINE * S)
+    L.fs_label = r(11 * LINE * S)
+    L.fs_hint = r(12 * LINE * S)
+    L.gap = r(24 * S)
     L.top = {0, 0, W, L.top_h}
-    -- clickable timecode area (label + timecode) in the top bar
-    L.tcbox = {0, 0, L.pad + r(200 * S), L.top_h}
+    -- clickable timecode area (label + timecode) in the top bar, sized when it is drawn
+    L.tcbox = L.tcbox or {0, 0, 0, 0}
     L.bot = {0, H - L.bot_h, W, H}
 
     -- scrub bar (click area) and its drawn track
     local sy0 = H - L.bot_h + r(6 * S)
     L.scrub = {L.pad, sy0, W - L.pad, sy0 + r(24 * S)}
-    L.track_y = {sy0 + r(9 * S), sy0 + r(15 * S)}
+    L.track_y = {sy0 + r(10 * S), sy0 + r(14 * S)}
 
     -- buttons
     local bw, bh = r(42 * S), r(30 * S)
@@ -369,13 +400,21 @@ local function layout()
         L.buttons[i] = {name = n, box = {x, by0, x + bw, by1}}
         x = x + bw
     end
+    -- loop and fullscreen at the right, when there is room beside the transport buttons
+    L.right = W - L.pad
+    if x + L.gap + 2 * bw <= L.right then
+        L.buttons[#names + 1] = {name = "loop", box = {L.right - 2 * bw, by0, L.right - bw, by1}}
+        L.buttons[#names + 2] = {name = "full", box = {L.right - bw, by0, L.right, by1}}
+        L.right = L.right - 2 * bw - L.pad
+    end
+    L.transport_x1 = x
     L.row2_cy = r((by0 + by1) / 2)
 
     -- MediaInfo side panel
     L.panel_w = math.min(r(600 * S), math.floor(W * 0.5))
     L.panel = {W - L.panel_w, L.top_h, W, H - L.bot_h}
-    L.pfs = r(14 * S)
-    L.plh = r(L.pfs * 1.25)
+    L.pfs = r(12 * LINE * S)
+    L.plh = r(18 * S)
     panel.page = math.max(1, math.floor((L.panel[4] - L.panel[2] - 2 * L.pad - L.plh) / L.plh))
 end
 
@@ -395,6 +434,15 @@ local function icon(name, cx, cy, col)
     local function tl(x0, x1) return string.format("m %d %d l %d %d l %d %d ", r(x1), cy - h, r(x0), cy, r(x1), cy + h) end
     local function tr(x0, x1) return string.format("m %d %d l %d %d l %d %d ", r(x0), cy - h, r(x1), cy, r(x0), cy + h) end
     local function bar(x0, x1) return string.format("m %d %d l %d %d l %d %d l %d %d ", r(x0), cy - h, r(x1), cy - h, r(x1), cy + h, r(x0), cy + h) end
+    -- closed outline from x, y pairs around the center; sx, sy = -1 mirrors it
+    local function poly(pts, sx, sy)
+        local t = {}
+        for i = 1, #pts, 2 do
+            t[#t + 1] = string.format("%s%d %d", i == 1 and "m " or "l ", r(cx + sx * pts[i] * u), r(cy + sy * pts[i + 1] * u))
+        end
+        return table.concat(t, " ") .. " "
+    end
+    local function corners(pts) return poly(pts, 1, 1) .. poly(pts, -1, 1) .. poly(pts, 1, -1) .. poly(pts, -1, -1) end
     local p
     if name == "start" then p = bar(cx - 8*u, cx - 6*u) .. tl(cx - 6*u, cx + 7*u)
     elseif name == "back" then p = tl(cx - 7*u, cx + 3*u) .. bar(cx + 4*u, cx + 6*u)
@@ -404,8 +452,58 @@ local function icon(name, cx, cy, col)
     elseif name == "fwd" then p = tr(cx - 10*u, cx) .. tr(cx, cx + 10*u)
     elseif name == "step" then p = bar(cx - 6*u, cx - 4*u) .. tr(cx - 3*u, cx + 7*u)
     elseif name == "end" then p = tr(cx - 7*u, cx + 6*u) .. bar(cx + 6*u, cx + 8*u)
+    elseif name == "loop" then
+        local half = {-8, -1, -8, -5, 3, -5, 3, -8, 8, -4, 3, 0, 3, -3, -6, -3, -6, -1}
+        p = poly(half, 1, 1) .. poly(half, -1, -1)
+    elseif name == "full" then p = corners({7, 7, 2, 7, 2, 5, 5, 5, 5, 2, 7, 2})
+    elseif name == "unfull" then p = corners({2, 2, 7, 2, 7, 4, 4, 4, 4, 7, 2, 7})
     end
     return shape(p, col)
+end
+
+local HINTS = {
+    start = "Go to the start (Home)", back = "Back one frame (Left)", rev = "Play backward (J)",
+    play = "Play (Space)", fwd = "Play forward (L)", step = "Forward one frame (Right)",
+    ["end"] = "Go to the end (End)", loop = "Loop this clip (R)", full = "Fullscreen (F)",
+}
+
+-- Break the report into rows that fit the panel: {name, value} or {header = ...}
+local function panel_rows()
+    if panel.rows and panel.rows_w == L.panel_w then return panel.rows end
+    local rows = {}
+    local inner = L.panel_w - 2 * L.pad
+    local name_w = math.min(r(inner * 0.42), r(width(("x"):rep(34), L.pfs)))
+    local one = width("x", L.pfs)
+    local function cut(s, w)
+        local n, out, line = math.max(1, math.floor(w / one)), {}, {}
+        for ch in s:gmatch(CHAR) do
+            if #line == n then
+                -- after a space or a slash in the second half of the line, otherwise mid-word
+                local at = n
+                for i = n, math.ceil(n / 2), -1 do
+                    if line[i]:find("[ /\\]") then at = i break end
+                end
+                out[#out + 1] = table.concat(line, "", 1, at)
+                local rest = {}
+                for i = at + 1, n do rest[#rest + 1] = line[i] end
+                line = rest
+            end
+            line[#line + 1] = ch
+        end
+        out[#out + 1] = table.concat(line)
+        return out
+    end
+    for _, l in ipairs(panel.lines) do
+        local name, val = l:match("^(.-)%s*:%s(.*)$")
+        if name and name ~= "" then
+            local a, b = cut(name, name_w - r(8 * S)), cut(val, inner - name_w)
+            for i = 1, math.max(#a, #b) do rows[#rows + 1] = {a[i] or "", b[i] or ""} end
+        else
+            rows[#rows + 1] = {header = l}
+        end
+    end
+    panel.rows, panel.rows_w, panel.name_w = rows, L.panel_w, name_w
+    return rows
 end
 
 -- ---------------------------------------------------------------- render
@@ -430,47 +528,101 @@ local function render()
     add(rect(0, 0, W, L.top_h, C.bar))
     add(rect(0, L.top_h - 1, W, L.top_h, C.sep))
     local cy = r(L.top_h / 2)
+    local hint                  -- what the thing under the mouse does, shown in the bottom bar
     if loaded and f then
         local frame = r(pos * f)
         local last = dur and (r(dur * f) - 1) or nil
+        local tc = frames_to_tc(tc_base() + frame, rate, clip.drop) .. (clip.drop and " DF" or "")
+
+        -- Each item: text, color, when to drop it in a narrow window (0 = never, 1 = first)
+        local left, right = {}, {}
+        left[#left + 1] = {tc_label(), tc_overridden() and C.accent or C.dim, 0}
+        left[#left + 1] = {tc, C.text, 0}
+        if clip.audio_only then
+            left[#left + 1] = {string.format("TC @ %d fps", AUDIO_TC_FPS), C.dim, 2}
+            right[#right + 1] = {"AUDIO", C.dim, 1}
+            for i, s in ipairs(audio_details()) do right[#right + 1] = {s, C.text, 5 - math.min(i, 3)} end
+        else
+            -- as wide as the last frame number, so the items after it stay still
+            local digits = last and #tostring(last) or 1
+            left[#left + 1] = {string.format("F %" .. digits .. "d%s", frame, last and (" / " .. last) or ""), C.dim, 4}
+            if clip.proxy then
+                left[#left + 1] = {"PROXY", C.accent, 0}
+                if clip.tc_mismatch then left[#left + 1] = {"TC differs from RAW", C.warn, 8} end
+                -- RAW resolution in full brightness, then the proxy's own details dimmed
+                right[#right + 1] = {(clip.raw_w and clip.raw_h)
+                    and string.format("RAW %d \195\151 %d", clip.raw_w, clip.raw_h) or "RAW", C.text, 7}
+            end
+            local col = clip.proxy and C.dim or C.text
+            local w, h = mp.get_property_number("width"), mp.get_property_number("height")
+            if w and h then
+                right[#right + 1] = {string.format("%s%d \195\151 %d", clip.proxy and "proxy " or "", w, h),
+                    col, clip.proxy and 3 or 6}
+            end
+            right[#right + 1] = {fmt_fps(f), col, 5}
+            if (clip.codec or "") ~= "" then right[#right + 1] = {clip.codec, col, 2} end
+            right[#right + 1] = {audio_summary(), col, 1}
+        end
+
+        -- drop the least important items until the rest fits
+        local function total()
+            local w = 2 * L.pad - L.gap
+            for _, side in ipairs({left, right}) do
+                for _, it in ipairs(side) do w = w + width(it[1], L.fs) + L.gap end
+            end
+            return w + (#right > 0 and L.gap or 0)
+        end
+        while total() > W do
+            local side, at, lowest
+            for _, s in ipairs({left, right}) do
+                for i, it in ipairs(s) do
+                    if it[3] > 0 and (not lowest or it[3] < lowest) then side, at, lowest = s, i, it[3] end
+                end
+            end
+            if not side then break end
+            table.remove(side, at)
+        end
+
+        L.tcbox = {0, 0, r(L.pad + width(tc_label() .. tc, L.fs) + L.gap + L.gap / 2), L.top_h}
         if in_box(L.tcbox, mouse.x, mouse.y) then
-            add(rect(L.tcbox[1], L.tcbox[2], L.tcbox[3], L.tcbox[4] - 1, C.hover))
+            if clip.label == "SRC" then
+                add(rect(L.tcbox[1], L.tcbox[2], L.tcbox[3], L.tcbox[4] - 1, C.hover))
+                hint = tc_elapsed and "Show the file's timecode (T)" or "Show time from the start (T)"
+            else
+                hint = "This file has no timecode of its own"
+            end
         end
-        add(text(L.pad, cy, 4, L.fs, tc_overridden() and C.accent or C.dim, tc_label()))
-        add(text(L.pad + r(42 * S), cy, 4, L.fs, C.text,
-            frames_to_tc(tc_base() + frame, rate, clip.drop) .. (clip.drop and " DF" or "")))
-        if clip.audio_only then
-            add(text(L.pad + r(220 * S), cy, 4, L.fs, C.dim,
-                string.format("TC @ %d fps", AUDIO_TC_FPS)))
-        else
-            add(text(L.pad + r(220 * S), cy, 4, L.fs, C.dim,
-                string.format("F %d%s", frame, last and (" / " .. last) or "")))
+        local x = L.pad
+        for _, it in ipairs(left) do
+            add(text(r(x), cy, 4, L.fs, it[2], it[1]))
+            x = x + width(it[1], L.fs) + L.gap
         end
-
-        if clip.proxy then
-            add(text(L.pad + r(400 * S), cy, 4, L.fs, C.accent,
-                "PROXY" .. (clip.tc_mismatch and "   TC differs from RAW" or "")))
+        x = W - L.pad
+        for i = #right, 1, -1 do
+            add(text(r(x), cy, 6, L.fs, right[i][2], right[i][1]))
+            x = x - width(right[i][1], L.fs) - L.gap
         end
-
-        local w, h = mp.get_property_number("width"), mp.get_property_number("height")
-        local res = (w and h) and string.format("%d\195\151%d", w, h) or ""
-        local right = table.concat({res, fmt_fps(f), clip.codec or "", audio_summary()}, "    ")
-        if clip.audio_only then
-            add(text(W - L.pad, cy, 6, L.fs, C.text, "AUDIO    " .. audio_details()))
-        elseif clip.proxy then
-            -- RAW resolution in full brightness, then the proxy's own details dimmed
-            local raw = (clip.raw_w and clip.raw_h)
-                and string.format("RAW %d\195\151%d", clip.raw_w, clip.raw_h) or "RAW"
-            add(string.format("{\\an6\\pos(%d,%d)\\fn%s\\fs%d\\bord0\\shad0\\1c%s}%s{\\1c%s}    proxy %s",
-                W - L.pad, cy, FONT, L.fs, C.text, esc(raw), C.dim, esc(right)))
-        else
-            add(text(W - L.pad, cy, 6, L.fs, C.text, right))
-        end
-    elseif notice then
-        add(text(L.pad, cy, 4, L.fs, C.accent, notice))
     else
-        add(text(L.pad, cy, 4, L.fs, C.dim, mp.get_property_bool("idle-active")
-            and "No file  -  drop a clip on the window" or "Loading..."))
+        L.tcbox = {0, 0, 0, 0}
+        local idle = mp.get_property_bool("idle-active")
+        if notice then
+            add(text(L.pad, cy, 4, L.fs, C.err, shorten(notice, L.fs, W - 2 * L.pad)))
+        elseif not idle then
+            add(text(L.pad, cy, 4, L.fs, C.dim, "Loading\226\128\166"))
+        else
+            -- empty player: the app's own header
+            local d = r(4 * S)
+            local k = r(d * 0.5523)
+            local x = L.pad + d
+            add(shape(string.format("m %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d",
+                x - d, cy, x - d, cy - k, x - k, cy - d, x, cy - d, x + k, cy - d, x + d, cy - k, x + d, cy,
+                x + d, cy + k, x + k, cy + d, x, cy + d, x - k, cy + d, x - d, cy + k, x - d, cy), C.accent))
+            add(string.format("{\\q2\\an4\\pos(%d,%d)\\fn%s\\fs%d\\fsp%.1f\\bord0\\shad0\\1c%s}NILS-PLAYER"
+                .. "{\\fn%s\\fs%d\\fsp0\\1c%s}  %s",
+                x + r(16 * S), cy, TITLE_FONT, r(14 * 1.445 * S), 2 * S, C.text, FONT, L.pfs, C.dim, VERSION))
+            local s = "Drop a clip on the window"
+            if W > r(240 * S) + width(s, L.fs) then add(text(W - L.pad, cy, 6, L.fs, C.dim, s)) end
+        end
     end
 
     -- ---------- bottom bar
@@ -488,31 +640,59 @@ local function render()
         if not drag and in_box(L.scrub, mouse.x, mouse.y) and f then
             local hf = r(math.min(1, math.max(0, (mouse.x - x0) / (x1 - x0))) * dur * f)
             add(rect(mouse.x, ty0 - r(3 * S), mouse.x + 1, ty1 + r(3 * S), C.text))
-            add(text(L.pad + r(130 * S), L.row2_cy, 4, L.fs, C.text,
-                "> " .. frames_to_tc(tc_base() + hf, rate, clip.drop)))
+            hint = "Go to " .. frames_to_tc(tc_base() + hf, rate, clip.drop)
         end
     end
 
     -- buttons
+    local looping = mp.get_property("loop-file", "no") ~= "no"
+    local full = mp.get_property_bool("fullscreen")
     for _, b in ipairs(L.buttons) do
         local bx = b.box
         local active = (b.name == "rev" and not paused and backward)
                     or (b.name == "fwd" and not paused and not backward and speed > 1)
-        if in_box(bx, mouse.x, mouse.y) then add(rect(bx[1], bx[2], bx[3], bx[4], C.hover)) end
+                    or (b.name == "loop" and looping)
+        local enabled = loaded or b.name == "loop" or b.name == "full"
+        local over = enabled and in_box(bx, mouse.x, mouse.y)
+        if active or (over and pressed == b.name) then
+            add(rect(bx[1], bx[2], bx[3], bx[4], C.track))
+        elseif over then
+            add(rect(bx[1], bx[2], bx[3], bx[4], C.hover))
+        end
         local name = b.name
-        if name == "play" and not paused then name = "pause" end
-        add(icon(name, r((bx[1] + bx[3]) / 2), L.row2_cy, active and C.accent or C.text))
+        if over then hint = HINTS[name] end
+        if name == "play" and loaded and not paused then
+            name = "pause"
+            if over then hint = "Pause (K)" end
+        elseif name == "full" and full then
+            name = "unfull"
+            if over then hint = "Leave fullscreen (F)" end
+        elseif name == "loop" and looping and over then
+            hint = "Stop looping (R)"
+        end
+        add(icon(name, r((bx[1] + bx[3]) / 2), L.row2_cy, enabled and C.text or C.track))
     end
 
-    -- shuttle state (left) and duration (right)
-    local state
-    if not loaded then state = ""
-    elseif paused then state = "PAUSED"
-    else state = string.format("%s %gx", backward and "REV" or "PLAY", speed) end
-    add(text(L.pad, L.row2_cy, 4, L.fs, (loaded and not paused) and C.accent or C.dim, state))
-    if loaded and dur and f then
-        add(text(W - L.pad, L.row2_cy, 6, L.fs, C.dim,
-            "DUR " .. frames_to_tc(r(dur * f), rate, clip.drop)))
+    -- shuttle state and hint (left), duration (right), as far as there is room beside the buttons
+    local room = L.buttons[1].box[1] - L.gap - L.pad
+    if loaded or hint then
+        local state = (not loaded and "") or paused and "PAUSED" or string.format("%s %gx", backward and "REV" or "PLAY", speed)
+        local state_w = r(width("PLAY 8x", L.fs)) + L.gap
+        if hint and width(hint, L.fs) + state_w <= room then
+            add(text(L.pad + state_w, L.row2_cy, 4, L.fs, C.dim, hint))
+        elseif hint and width(hint, L.fs_hint) <= room then
+            state = nil         -- too narrow for both: the hint takes its place while the mouse is there
+            add(text(L.pad, L.row2_cy, 4, L.fs_hint, C.dim, hint))
+        end
+        if state and width(state, L.fs) <= room then
+            add(text(L.pad, L.row2_cy, 4, L.fs, paused and C.dim or C.text, state))
+        end
+        if loaded and dur and f then
+            local room = L.right - L.transport_x1 - L.gap
+            local tc = frames_to_tc(r(dur * f), rate, clip.drop)
+            local s = width("DUR " .. tc, L.fs) <= room and "DUR " .. tc or tc
+            if width(s, L.fs) <= room then add(text(L.right, L.row2_cy, 6, L.fs, C.dim, s)) end
+        end
     end
 
     -- ---------- MediaInfo panel
@@ -520,26 +700,28 @@ local function render()
         local p = L.panel
         add(rect(p[1], p[2], p[3], p[4], C.panel))
         add(rect(p[1], p[2], p[1] + 1, p[4], C.sep))
-        local last = math.min(#panel.lines, panel.top + panel.page - 1)
+        local rows = panel_rows()
+        panel.top = math.max(1, math.min(panel.top, #rows - panel.page + 1))
+        local last = math.min(#rows, panel.top + panel.page - 1)
         local y = p[2] + L.pad
-        local clipr = {p[1] + L.pad, p[2], p[3] - L.pad, p[4]}
-        -- "Name     : value" lines are drawn as two columns so they align with any font
-        local vx = p[1] + L.pad + r((L.panel_w - 2 * L.pad) * 0.42)
-        local name_clip = {p[1] + L.pad, p[2], vx - r(8 * S), p[4]}
         for i = panel.top, last do
-            local line = panel.lines[i]
-            local name, val = line:match("^(.-)%s*:%s(.*)$")
-            if name and name ~= "" then
-                add(text(p[1] + L.pad, y, 7, L.pfs, C.dim, name, name_clip))
-                add(text(vx, y, 7, L.pfs, C.text, val, clipr))
-            else
-                add(text(p[1] + L.pad, y, 7, L.pfs, C.accent, line, clipr))  -- section header
+            local row = rows[i]
+            if row.header and row.header ~= "" then
+                -- section label: capitals, then a hairline
+                local s = row.header:upper()
+                add(string.format("{\\q2\\an4\\pos(%d,%d)\\fn%s\\fs%d\\fsp%.1f\\bord0\\shad0\\1c%s}%s",
+                    p[1] + L.pad, y + r(L.plh / 2), FONT, L.fs_label, S, C.text, esc(s)))
+                local x = r(p[1] + L.pad + width(s, L.fs_label) + len(s) * S + 8 * S)
+                if x < p[3] - L.pad then add(rect(x, y + r(L.plh / 2), p[3] - L.pad, y + r(L.plh / 2) + 1, C.sep)) end
+            elseif not row.header then
+                add(text(p[1] + L.pad, y, 7, L.pfs, C.dim, row[1]))
+                add(text(p[1] + L.pad + panel.name_w, y, 7, L.pfs, C.text, row[2]))
             end
             y = y + L.plh
         end
         add(text(p[1] + L.pad, p[4] - L.pad, 1, L.pfs, C.dim,
-            string.format("%d-%d of %d   wheel / Up Down PgUp PgDn   M or Esc closes",
-                panel.top, last, #panel.lines), clipr))
+            shorten(string.format("%d-%d of %d \194\183 scroll \194\183 M closes", panel.top, last, #rows),
+                L.pfs, L.panel_w - 2 * L.pad)))
     end
 
     ov.res_x, ov.res_y = W, H
@@ -549,7 +731,7 @@ end
 
 -- ---------------------------------------------------------------- MediaInfo panel
 local function panel_scroll(d)
-    local maxtop = math.max(1, #panel.lines - panel.page + 1)
+    local maxtop = math.max(1, #panel_rows() - panel.page + 1)
     panel.top = math.max(1, math.min(panel.top + d, maxtop))
     render()
 end
@@ -583,8 +765,8 @@ local function panel_open()
         local raw = run({helper_path(), "report", proxy.raw})
         out = "PROXY\n" .. out .. "\n\nRAW ORIGINAL\n" .. (raw or "(MediaInfo could not read the RAW file)")
     end
-    out = out or "No media info available (mi-helper / mediainfo / ffprobe not found)."
-    panel.lines = {}
+    out = out or "MediaInfo could not read this file"
+    panel.lines, panel.rows = {}, nil
     for l in (out .. "\n"):gmatch("(.-)\r?\n") do panel.lines[#panel.lines + 1] = l end
     while #panel.lines > 0 and panel.lines[#panel.lines] == "" do panel.lines[#panel.lines] = nil end
     panel.top, panel.open = 1, true
@@ -640,7 +822,10 @@ local actions = {
     fwd   = function() mp.command("script-binding jkl/forward") end,
     step  = function() mp.command("script-binding jkl/step-forward") end,
     ["end"] = function() mp.commandv("no-osd", "seek", 100, "absolute-percent", "exact") end,
+    loop  = function() mp.commandv("no-osd", "cycle-values", "loop-file", "inf", "no") end,
+    full  = function() mp.commandv("no-osd", "cycle", "fullscreen") end,
 }
+mp.add_key_binding(nil, "loop", actions.loop)
 
 local function on_click(t)
     if t.event == "down" then
@@ -658,9 +843,15 @@ local function on_click(t)
             return
         end
         for _, b in ipairs(L.buttons) do
-            if in_box(b.box, mouse.x, mouse.y) then actions[b.name]() return end
+            if in_box(b.box, mouse.x, mouse.y) then
+                pressed = b.name
+                actions[b.name]()
+                render()
+                return
+            end
         end
     elseif t.event == "up" then
+        pressed = nil
         if drag then
             drag = false
             -- land frame-accurately where the mouse was let go, then resume
@@ -699,6 +890,7 @@ mp.observe_property("mouse-pos", "native", function(_, m)
     if drag then seek_to_x(m.x, scrub_flags()) end
     local in_ui = in_box(L.top, mouse.x, mouse.y) or in_box(L.bot, mouse.x, mouse.y)
         or (panel.open and in_box(L.panel, mouse.x, mouse.y))
+    if not in_ui then pressed = nil end
     set_ui_bindings(in_ui or drag)
     render()
 end)
@@ -714,16 +906,18 @@ end)
 mp.register_event("end-file", function(e)
     clip = {}
     if proxy.missing then
-        notice = "No proxy for " .. proxy.missing .. "  -  open it in Cinema RAW Development"
+        notice = "No proxy for " .. proxy.missing .. " \194\183 open it in Cinema RAW Development"
     elseif e and e.reason == "error" then
-        notice = "Could not play this file"
+        local _, f = utils.split_path(opened)
+        notice = "Could not play " .. f .. " \194\183 damaged, or not video or audio"
     end
     render()
 end)
 
 for _, p in ipairs({"time-pos", "pause", "speed", "play-direction", "duration",
                     "osd-dimensions", "display-hidpi-scale", "width", "height",
-                    "container-fps", "track-list", "idle-active", "audio-params"}) do
+                    "container-fps", "track-list", "idle-active", "audio-params",
+                    "loop-file", "fullscreen"}) do
     mp.observe_property(p, "native", function(name)
         if name == "container-fps" and clip.loaded then clip.fps = fps() end
         render()

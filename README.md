@@ -1,4 +1,4 @@
-# Nils-Player
+# <img src="docs/icon.png" width="40" align="top" alt=""> Nils-Player
 
 A fast, frame-accurate review player for Windows. One exe containing [mpv](https://mpv.io),
 [MediaInfo](https://mediaarea.net/MediaInfo) and a review-oriented interface: JKL shuttle, arrow-key
@@ -16,7 +16,8 @@ Plays everything FFmpeg decodes, including ProRes (all variants) and HAP / HAP A
   frame number on the left; resolution, frame rate, codec and audio channels on the right.
 - **Picture:** nothing is ever drawn on it. No OSC, no OSD messages.
 - **Bottom bar:** scrub bar (click to jump, hold and drag to scrub; hover shows the timecode), buttons
-  (start, step back, J, play/pause, L, step forward, end), shuttle state, duration.
+  (start, step back, J, play/pause, L, step forward, end), shuttle state, duration, loop,
+  fullscreen. Point at a button to see what it does and its key.
 - **M:** full MediaInfo report in a side panel. The picture shrinks instead of being covered.
 - Both bars stay visible in fullscreen and are clickable.
 
@@ -59,9 +60,16 @@ mpv/FFmpeg can't decode .CRM, so the player plays the clip's proxy instead:
 | T, click timecode | Switch SRC timecode / elapsed from start (REL) |
 | M | MediaInfo panel (wheel / Up Down PgUp PgDn scroll, M or Esc closes) |
 | i / I | mpv stats overlay (on demand, covers the picture) |
-| f, double-click picture | Fullscreen |
+| R | Loop the current clip, forward or backward. Stays on for the next clip |
+| F, double-click picture | Fullscreen |
 
 ## Changes
+- v1.9: new look and icon, shared with the other Nils apps. Pointing at a button shows what it does
+  and its key, in the bottom bar. In a narrow window the top bar drops details instead of drawing them
+  on top of each other. Errors name the file and have their own color. The MediaInfo panel has two
+  columns, wraps long values and shows Windows paths correctly. The picture is unchanged.
+  Loop and fullscreen buttons; R loops the clip. Playing backward (J) no longer freezes in high-bitrate
+  clips, in some H.264 files or at the end of a file. The mouse cursor stays visible in a window.
 - v1.8: hold and drag the slider to scrub: the picture follows the mouse, playback pauses while
   held and continues on release. Dragging inside the window no longer moves the window.
 - v1.7: click the timecode (or press T) to switch between the file's own timecode (SRC) and
@@ -85,7 +93,12 @@ mpv/FFmpeg can't decode .CRM, so the player plays the clip's proxy instead:
 | `helper/` | `mi-helper.exe` (Go): talks to `MediaInfo.dll` for timecode, codec names and the report |
 | `launcher/` | `Nils-Player.exe` (Go): embeds everything, unpacks once to `%LOCALAPPDATA%\Nils-Player\`, starts mpv |
 | `seticon/` | build tool that puts the icon into `mpv.exe` so the window and taskbar show it |
-| `icon/` | icon sources (separate drawings for 16-24, 32-48 and 64-256 px) |
+| `icon/` | icon and its sources (a simpler drawing for the small sizes) |
+
+## Building (Windows)
+Needs [Go](https://go.dev/dl/) and the Windows SDK (`rc.exe`). Run `.\build.ps1`. Output:
+`dist\Nils-Player-vX.Y.exe`. mpv and MediaInfo are taken from the Nils-Player already unpacked on
+the PC; use `-From <folder>` for another one.
 
 ## Building (Linux)
 Needs Go, zip, binutils-mingw-w64 (windres) and Wine (to stamp the icon into mpv.exe).
@@ -107,3 +120,4 @@ The released exe bundles third-party software under their own licences:
   build and its source revisions are named in each release's notes.
 - **MediaInfo** (BSD-2-Clause), [MediaArea](https://mediaarea.net). Its licence text is included in the exe's
   unpacked `licenses` folder.
+- **JetBrains Mono** and **Jost** fonts (SIL Open Font License 1.1). Their licence texts are in `config/fonts/`.

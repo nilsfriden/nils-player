@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build.sh - Nils-Player v1.8
+# build.sh - Nils-Player v1.9
 # Builds dist/Nils-Player.exe (single file) from:
 #   (needs Wine to stamp the icon into mpv.exe; set WINE=/path/to/wine64 if needed,
 #    or SKIP_SETICON=1 when mpv.exe already carries the icon, e.g. taken from a previous release)
@@ -36,7 +36,7 @@ cp -r config "$STAGE/portable_config"
 rm -f launcher/payload.zip
 (cd "$STAGE" && zip -q -r -9 "$OLDPWD/launcher/payload.zip" .)
 
-BUILD_ID="v1.8-$(sha256sum launcher/payload.zip | cut -c1-12)"
+BUILD_ID="v1.9-$(sha256sum launcher/payload.zip | cut -c1-12)"
 echo "== resources"
 cp icon/nils-player.ico launcher/app.ico
 (cd launcher && x86_64-w64-mingw32-windres --preprocessor=cpp --preprocessor-arg=-P -O coff -i app.rc -o rsrc_windows_amd64.syso)

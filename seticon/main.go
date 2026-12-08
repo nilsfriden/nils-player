@@ -1,8 +1,9 @@
-// seticon - v1.8 (build tool, runs under Windows or Wine)
+// seticon - v1.9 (build tool, runs under Windows or Wine)
 // Replaces the icon of an exe: writes each image of an .ico as RT_ICON and
 // rewrites the named icon group (mpv uses "IDI_ICON1" for its window/taskbar icon).
 //
 //   seticon <target.exe> <icon.ico> [group-name]
+//   seticon <target.exe> <compiled.res>            copies every resource (icon, version) into the exe
 package main
 
 import (
@@ -10,6 +11,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -43,9 +45,58 @@ func die(f string, a ...any) {
 	os.Exit(1)
 }
 
+// fromRes copies all resources of a .res file (made by rc.exe) into the target.
+func fromRes(target, file string) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		die("%v", err)
+	}
+	h, _, e := begin.Call(wstr(target), 0)
+	if h == 0 {
+		die("BeginUpdateResource: %v", e)
+	}
+	le := binary.LittleEndian
+	align := func(n int) int { return (n + 3) &^ 3 }
+	// A type or name is 0xFFFF and a number, or a zero-terminated UTF-16 string.
+	// Returns what UpdateResource wants and the position after it.
+	ident := func(p int) (uintptr, int) {
+		if le.Uint16(b[p:]) == 0xFFFF {
+			return uintptr(le.Uint16(b[p+2:])), p + 4
+		}
+		var s []uint16
+		for ; le.Uint16(b[p:]) != 0; p += 2 {
+			s = append(s, le.Uint16(b[p:]))
+		}
+		return wstr(syscall.UTF16ToString(s)), p + 2
+	}
+	n := 0
+	for p := 0; p+32 <= len(b); {
+		size, head := int(le.Uint32(b[p:])), int(le.Uint32(b[p+4:]))
+		if size > 0 { // the first entry is an empty marker
+			typ, q := ident(p + 8)
+			name, q := ident(q)
+			lang := le.Uint16(b[align(q)+6:])
+			if ok, _, e := update.Call(h, typ, name, uintptr(lang),
+				uintptr(unsafe.Pointer(&b[p+head])), uintptr(size)); ok == 0 {
+				die("UpdateResource: %v", e)
+			}
+			n++
+		}
+		p = align(p + head + size)
+	}
+	if ok, _, e := end.Call(h, 0); ok == 0 {
+		die("EndUpdateResource: %v", e)
+	}
+	fmt.Printf("copied %d resources into %s\n", n, target)
+}
+
 func main() {
 	if len(os.Args) < 3 {
 		die("usage: seticon <target.exe> <icon.ico> [group-name]")
+	}
+	if strings.HasSuffix(strings.ToLower(os.Args[2]), ".res") {
+		fromRes(os.Args[1], os.Args[2])
+		return
 	}
 	group := "IDI_ICON1"
 	if len(os.Args) > 3 {

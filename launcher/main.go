@@ -1,4 +1,4 @@
-// Nils-Player launcher - v1.8
+// Nils-Player launcher - v1.9
 //
 // Single-file wrapper: mpv, MediaInfo and the review config are embedded.
 // First run unpacks them to %LOCALAPPDATA%\Nils-Player\<build-id>\ (a few seconds).
