@@ -25,7 +25,7 @@ Plays everything FFmpeg decodes, including ProRes (all variants) and HAP / HAP A
 mpv/FFmpeg can't decode .CRM, so the player plays the clip's proxy instead:
 - Opening `A001C001_xxxx.CRM` plays the file with the same name (a suffix like `_proxy` is fine)
   from the `Proxy` folder next to it - the layout Blackmagic Proxy Generator writes.
-- Top bar shows `PROXY`, the RAW resolution, then the proxy's own details dimmed.
+- Top bar shows `Proxy`, the RAW resolution, then the proxy's own details dimmed.
   Timecode comes from the RAW when MediaInfo can read it; `TC differs from RAW` is shown if the
   proxy's timecode doesn't match.
 - No proxy: the top bar says so and the picture stays black (the RAW is not opened).
@@ -37,7 +37,7 @@ mpv/FFmpeg can't decode .CRM, so the player plays the clip's proxy instead:
 ## Audio-only files
 - Timecode is shown at 25 fps (`TC @ 25 fps`). Broadcast WAV files from field recorders show their
   start timecode (`SRC`); plain WAVs count from zero (`REL`).
-- Top bar right: `AUDIO`, sample rate, bit depth / codec, channels.
+- Top bar right: `Audio`, sample rate, bit depth / codec, channels.
 - Left / Right step one 25 fps frame (40 ms).
 
 ## Use
@@ -64,6 +64,10 @@ mpv/FFmpeg can't decode .CRM, so the player plays the clip's proxy instead:
 | F, double-click picture | Fullscreen |
 
 ## Changes
+- v1.10: second look. One typeface, Inter, for everything in the bars and the MediaInfo panel,
+  timecode included; its digits have one width, so a running timecode stays in place. Neutral dark
+  bars, a thicker scrub track, and labels such as "Paused" and "Proxy" in sentence case. The facts
+  about the clip are separated by dots. The picture is unchanged.
 - v1.9: new look and icon, shared with the other Nils apps. Pointing at a button shows what it does
   and its key, in the bottom bar. In a narrow window the top bar drops details instead of drawing them
   on top of each other. Errors name the file and have their own color. The MediaInfo panel has two
@@ -120,4 +124,4 @@ The released exe bundles third-party software under their own licences:
   build and its source revisions are named in each release's notes.
 - **MediaInfo** (BSD-2-Clause), [MediaArea](https://mediaarea.net). Its licence text is included in the exe's
   unpacked `licenses` folder.
-- **JetBrains Mono** and **Jost** fonts (SIL Open Font License 1.1). Their licence texts are in `config/fonts/`.
+- **Inter** font (SIL Open Font License 1.1), with its digits set to the font's own fixed-width figures. Its licence text is in `config/fonts/`.

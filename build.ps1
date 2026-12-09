@@ -1,4 +1,4 @@
-# build.ps1 - Nils-Player v1.9
+# build.ps1 - Nils-Player v1.10
 # Builds dist\Nils-Player-v<version>.exe on Windows. mpv and MediaInfo are taken from an unpacked
 # Nils-Player, by default the one installed on this PC, so there is nothing else to collect.
 #
@@ -11,7 +11,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$Version = '1.9'
+$Version = '1.10'
 
 function Find-Newest([string]$Pattern, [string]$What) {
     $f = Get-Item $Pattern -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1

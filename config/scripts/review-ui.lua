@@ -1,4 +1,4 @@
--- review-ui.lua - fixed info bar + transport bar for mpv - v1.9
+-- review-ui.lua - fixed info bar + transport bar for mpv - v1.10
 --
 -- The picture is never covered: the script reserves a strip above and below the
 -- video (video-margin-ratio-*) and draws only inside those strips.
@@ -15,24 +15,68 @@ local ov = mp.create_osd_overlay("ass-events")
 -- ---------------------------------------------------------------- style
 -- Family colors (Nils Apps design system), written blue-green-red
 local C = {
-    bar    = "&H1D1816&",
-    panel  = "&H0E0C0B&",
-    sep    = "&H332D2A&",
-    hover  = "&H37302C&",
-    track  = "&H443D3A&",   -- scrub track, pressed button, shuttle button that is on
-    played = "&HA09B9A&",
-    text   = "&HE5EAEC&",
-    dim    = "&HA09B9A&",
-    accent = "&H41A5F2&",   -- playhead, and labels that say you are not seeing the original
-    warn   = "&H6AC4F0&",
-    err    = "&H969AF1&",
+    bar    = "&H1C1A1A&",   -- bg
+    panel  = "&H131111&",   -- bg-well
+    sep    = "&H302C2C&",   -- line
+    hover  = "&H3D3838&",   -- control-hover
+    track  = "&H433E3E&",   -- track: scrub track, pressed button, shuttle button that is on
+    played = "&HA8A3A3&",   -- text-muted
+    text   = "&HEAEDED&",   -- text
+    dim    = "&HA8A3A3&",   -- text-muted
+    accent = "&H41A5F2&",   -- accent: playhead, and labels that say you are not seeing the original
+    warn   = "&H6AC4F0&",   -- warn
+    err    = "&H969AF1&",   -- error
 }
--- Bundled in portable_config/fonts. A font size in ASS is the line height, 1.565 times the
--- size of the letters, and every character is 0.6 wide: so text widths can be calculated.
-local FONT = "JetBrains Mono"
-local LINE = 1.565
-local TITLE_FONT = "Jost SemiBold"
-local VERSION = "v1.9"
+-- One typeface, Inter, bundled in portable_config/fonts under the family name "Inter Tabular",
+-- so an Inter installed on the PC cannot take its place. libass knows each weight as a family
+-- of its own. A font size in ASS is the line height, 1.21 times the size of the letters.
+local LINE = 1.21
+local T = {
+    body     = {font = "Inter Tabular", size = 13},            -- sentences: notices, "Drop a clip on the window"
+    small    = {font = "Inter Tabular", size = 12},            -- facts about the file, frame count, duration, hints, MediaInfo
+    label    = {font = "Inter Tabular Medium", size = 12},     -- tokens (SRC, Proxy, Paused) and section labels
+    timecode = {font = "Inter Tabular Medium", size = 16},     -- the timecode readout
+    wordmark = {font = "Inter Tabular SemiBold", size = 13},   -- the app's name in the empty player
+}
+for _, st in pairs(T) do st.px = st.size end          -- size on screen; layout() scales it
+-- Text widths are calculated, so the top bar knows what fits. These are the widths of the
+-- characters 32 to 126 in the bundled files, in thousandths of the letter size. All digits
+-- have one width, so a running timecode stays where it is.
+local ADV = {
+    ["Inter Tabular"] = {
+        281, 278, 403, 631, 638, 812, 639, 222, 362, 362, 500, 659, 280, 460, 276, 357, 648, 648, 648,
+        648, 648, 648, 648, 648, 648, 648, 276, 280, 659, 659, 659, 507, 936, 676, 651, 727, 719, 598,
+        587, 743, 740, 264, 543, 652, 562, 889, 753, 761, 635, 761, 639, 638, 642, 741, 676, 949, 642,
+        665, 625, 362, 357, 362, 469, 452, 497, 564, 621, 558, 621, 582, 361, 609, 591, 237, 237, 544,
+        237, 869, 585, 597, 609, 609, 372, 523, 364, 581, 557, 812, 540, 557, 541, 362, 327, 362, 659,
+    },
+    ["Inter Tabular Medium"] = {
+        265, 294, 400, 637, 643, 828, 651, 217, 378, 378, 522, 666, 288, 463, 283, 368, 659, 659, 659,
+        659, 659, 659, 659, 659, 659, 659, 283, 288, 666, 666, 666, 526, 968, 700, 654, 735, 722, 603,
+        586, 749, 742, 270, 552, 664, 564, 898, 747, 768, 639, 768, 645, 643, 651, 738, 700, 978, 666,
+        685, 639, 378, 368, 378, 475, 460, 497, 569, 626, 568, 626, 587, 369, 617, 602, 249, 249, 556,
+        249, 884, 597, 602, 617, 617, 384, 536, 372, 594, 566, 825, 551, 566, 551, 378, 342, 378, 666,
+    },
+    ["Inter Tabular SemiBold"] = {
+        248, 309, 396, 643, 649, 844, 663, 213, 393, 393, 543, 673, 295, 466, 290, 379, 670, 670, 670,
+        670, 670, 670, 670, 670, 670, 670, 290, 295, 673, 673, 673, 544, 999, 724, 657, 744, 724, 608,
+        586, 755, 744, 275, 561, 677, 566, 906, 741, 775, 643, 776, 651, 649, 660, 734, 724, 1007, 690,
+        705, 653, 393, 379, 393, 481, 468, 497, 575, 630, 577, 630, 593, 377, 625, 613, 261, 261, 569,
+        261, 898, 610, 608, 625, 625, 397, 549, 380, 608, 576, 837, 562, 576, 562, 393, 358, 393, 673,
+    },
+}
+-- The characters 160 to 255 (accented letters, the multiplication sign, the middle dot) in
+-- Inter; the heavier weights are within a few percent of it.
+local ADV_LATIN1 = {
+    281, 278, 558, 631, 723, 548, 266, 551, 591, 915, 449, 540, 540, 460, 670, 449,
+    455, 659, 420, 430, 497, 622, 599, 276, 267, 313, 449, 540, 884, 926, 949, 507,
+    676, 676, 676, 676, 676, 676, 990, 727, 598, 598, 598, 598, 264, 264, 264, 264,
+    719, 753, 761, 761, 761, 761, 761, 659, 761, 741, 741, 741, 741, 665, 631, 609,
+    564, 564, 564, 564, 564, 564, 925, 558, 582, 582, 582, 582, 237, 237, 237, 237,
+    580, 585, 597, 597, 597, 597, 597, 659, 597, 581, 581, 581, 581, 557, 609, 557,
+}
+local ELLIPSIS = "\226\128\166"
+local VERSION = "v1.10"
 
 -- ---------------------------------------------------------------- state
 local W, H, S = 0, 0, 1
@@ -59,26 +103,45 @@ local ui_bindings = false
 local margins = {t = -1, b = -1, r = -1}
 
 -- ---------------------------------------------------------------- helpers
+-- Inter draws an x between two digits as a multiplication sign. Names and values must show
+-- the characters they are made of ("0x1F", "clip_1920x1080.mov"), so such an x gets a run of
+-- its own, by a change in alpha nobody can see, and the font leaves it alone.
 local function esc(s)
-    return mp.command_native({"escape-ass", tostring(s)})
+    s = mp.command_native({"escape-ass", tostring(s)})
+    return (s:gsub("(%d)x%f[%d]", "%1{\\1a&H01&}x{\\1a&H00&}"))
 end
 
 local CHAR = "[%z\1-\127\194-\244][\128-\191]*"
-local function len(s)
-    local _, n = s:gsub(CHAR, "")
-    return n
+-- Width in pixels of one character, and of a text, in one of the styles
+local function char_w(ch, st)
+    local b, n = ch:byte(1), nil
+    if b < 128 then
+        n = ADV[st.font][b - 31]
+    elseif b == 194 or b == 195 then
+        n = ADV_LATIN1[(b - 194) * 64 + ch:byte(2) - 159]
+    elseif ch == ELLIPSIS then
+        n = 821
+    end
+    -- Anything else is not in the tables, or comes from another font: allow for a wide
+    -- letter, and for a full square from the CJK blocks on.
+    return (n or (b < 227 and 760 or 1000)) * st.px / 1000
 end
-local function width(s, size) return len(s) * size * 0.6 / LINE end
+local function width(s, st)
+    local w = 0
+    for ch in s:gmatch(CHAR) do w = w + char_w(ch, st) end
+    return w
+end
 
 -- Cut a text to a width, ending in an ellipsis
-local function shorten(s, size, w)
-    if width(s, size) <= w then return s end
-    local keep, out = math.floor(w / width("x", size)) - 1, {}
+local function shorten(s, st, w)
+    if width(s, st) <= w then return s end
+    local room, out = w - width(ELLIPSIS, st), {}
     for ch in s:gmatch(CHAR) do
-        if #out >= keep then break end
+        room = room - char_w(ch, st)
+        if room < 0 then break end
         out[#out + 1] = ch
     end
-    return keep > 0 and table.concat(out) .. "\226\128\166" or ""
+    return #out > 0 and table.concat(out) .. ELLIPSIS or ""
 end
 
 local function r(n) return math.floor(n + 0.5) end
@@ -92,10 +155,11 @@ local function shape(path, col)
     return string.format("{\\an7\\pos(0,0)\\bord0\\shad0\\1c%s\\p1}%s{\\p0}", col, path)
 end
 
-local function text(x, y, an, size, col, s, clip_rect)
+-- A text in one of the styles. ass, if given, is drawn in place of s and is already escaped.
+local function text(x, y, an, st, col, s, clip_rect, ass)
     local c = clip_rect and string.format("\\clip(%d,%d,%d,%d)", clip_rect[1], clip_rect[2], clip_rect[3], clip_rect[4]) or ""
-    return string.format("{\\q2\\an%d\\pos(%d,%d)\\fn%s\\fs%d\\bord0\\shad0\\1c%s%s}%s",
-        an, x, y, FONT, size, col, c, esc(s))
+    return string.format("{\\q2\\an%d\\pos(%d,%d)\\fn%s\\fs%.2f\\bord0\\shad0\\1c%s%s}%s",
+        an, x, y, st.font, st.px * LINE, col, c, ass or esc(s))
 end
 
 local function in_box(b, x, y)
@@ -375,10 +439,8 @@ local function layout()
     L.top_h = r(30 * S)
     L.bot_h = r(74 * S)
     L.pad = r(12 * S)
-    L.fs = r(13 * LINE * S)
-    L.fs_label = r(11 * LINE * S)
-    L.fs_hint = r(12 * LINE * S)
-    L.gap = r(24 * S)
+    L.gap = r(16 * S)
+    for _, st in pairs(T) do st.px = st.size * S end
     L.top = {0, 0, W, L.top_h}
     -- clickable timecode area (label + timecode) in the top bar, sized when it is drawn
     L.tcbox = L.tcbox or {0, 0, 0, 0}
@@ -387,7 +449,7 @@ local function layout()
     -- scrub bar (click area) and its drawn track
     local sy0 = H - L.bot_h + r(6 * S)
     L.scrub = {L.pad, sy0, W - L.pad, sy0 + r(24 * S)}
-    L.track_y = {sy0 + r(10 * S), sy0 + r(14 * S)}
+    L.track_y = {sy0 + r(9 * S), sy0 + r(15 * S)}
 
     -- buttons
     local bw, bh = r(42 * S), r(30 * S)
@@ -413,7 +475,6 @@ local function layout()
     -- MediaInfo side panel
     L.panel_w = math.min(r(600 * S), math.floor(W * 0.5))
     L.panel = {W - L.panel_w, L.top_h, W, H - L.bot_h}
-    L.pfs = r(12 * LINE * S)
     L.plh = r(18 * S)
     panel.page = math.max(1, math.floor((L.panel[4] - L.panel[2] - 2 * L.pad - L.plh) / L.plh))
 end
@@ -472,13 +533,14 @@ local function panel_rows()
     if panel.rows and panel.rows_w == L.panel_w then return panel.rows end
     local rows = {}
     local inner = L.panel_w - 2 * L.pad
-    local name_w = math.min(r(inner * 0.42), r(width(("x"):rep(34), L.pfs)))
-    local one = width("x", L.pfs)
+    local name_w = math.min(r(inner * 0.42), r(216 * S))
     local function cut(s, w)
-        local n, out, line = math.max(1, math.floor(w / one)), {}, {}
+        local out, line, used = {}, {}, 0
         for ch in s:gmatch(CHAR) do
-            if #line == n then
+            local cw = char_w(ch, T.small)
+            if used + cw > w and #line > 0 then
                 -- after a space or a slash in the second half of the line, otherwise mid-word
+                local n = #line
                 local at = n
                 for i = n, math.ceil(n / 2), -1 do
                     if line[i]:find("[ /\\]") then at = i break end
@@ -486,9 +548,10 @@ local function panel_rows()
                 out[#out + 1] = table.concat(line, "", 1, at)
                 local rest = {}
                 for i = at + 1, n do rest[#rest + 1] = line[i] end
-                line = rest
+                line, used = rest, width(table.concat(rest), T.small)
             end
             line[#line + 1] = ch
+            used = used + cw
         end
         out[#out + 1] = table.concat(line)
         return out
@@ -534,42 +597,49 @@ local function render()
         local last = dur and (r(dur * f) - 1) or nil
         local tc = frames_to_tc(tc_base() + frame, rate, clip.drop) .. (clip.drop and " DF" or "")
 
-        -- Each item: text, color, when to drop it in a narrow window (0 = never, 1 = first)
+        -- Each item: text, color, when to drop it in a narrow window (0 = never, 1 = first), style.
+        -- The items on the left stand apart; the facts on the right are joined with middle dots.
         local left, right = {}, {}
-        left[#left + 1] = {tc_label(), tc_overridden() and C.accent or C.dim, 0}
-        left[#left + 1] = {tc, C.text, 0}
+        -- SRC and REL take the same room, so the timecode stays put when T switches between them
+        left[#left + 1] = {tc_label(), tc_overridden() and C.accent or C.dim, 0, T.label,
+            w = math.max(width("SRC", T.label), width("REL", T.label))}
+        left[#left + 1] = {tc, C.text, 0, T.timecode}
         if clip.audio_only then
-            left[#left + 1] = {string.format("TC @ %d fps", AUDIO_TC_FPS), C.dim, 2}
-            right[#right + 1] = {"AUDIO", C.dim, 1}
-            for i, s in ipairs(audio_details()) do right[#right + 1] = {s, C.text, 5 - math.min(i, 3)} end
+            left[#left + 1] = {string.format("TC @ %d fps", AUDIO_TC_FPS), C.dim, 2, T.small}
+            right[#right + 1] = {"Audio", C.dim, 1, T.label}
+            for i, s in ipairs(audio_details()) do right[#right + 1] = {s, C.text, 5 - math.min(i, 3), T.small} end
         else
-            -- as wide as the last frame number, so the items after it stay still
-            local digits = last and #tostring(last) or 1
-            left[#left + 1] = {string.format("F %" .. digits .. "d%s", frame, last and (" / " .. last) or ""), C.dim, 4}
+            -- as wide as the last frame number, so the items after it stay still: the digits
+            -- the number is short of are drawn as zeros nobody can see
+            local n, rest = tostring(frame), last and (" / " .. last) or ""
+            local ghost = ("0"):rep(math.max(0, (last and #tostring(last) or 1) - #n))
+            left[#left + 1] = {"F " .. ghost .. n .. rest, C.dim, 4, T.small,
+                ass = "F {\\alpha&HFF&}" .. ghost .. "{\\alpha&H00&}" .. n .. rest}
             if clip.proxy then
-                left[#left + 1] = {"PROXY", C.accent, 0}
-                if clip.tc_mismatch then left[#left + 1] = {"TC differs from RAW", C.warn, 8} end
+                left[#left + 1] = {"Proxy", C.accent, 0, T.label}
+                if clip.tc_mismatch then left[#left + 1] = {"TC differs from RAW", C.warn, 8, T.label} end
                 -- RAW resolution in full brightness, then the proxy's own details dimmed
                 right[#right + 1] = {(clip.raw_w and clip.raw_h)
-                    and string.format("RAW %d \195\151 %d", clip.raw_w, clip.raw_h) or "RAW", C.text, 7}
+                    and string.format("RAW %d \195\151 %d", clip.raw_w, clip.raw_h) or "RAW", C.text, 7, T.small}
             end
             local col = clip.proxy and C.dim or C.text
             local w, h = mp.get_property_number("width"), mp.get_property_number("height")
             if w and h then
                 right[#right + 1] = {string.format("%s%d \195\151 %d", clip.proxy and "proxy " or "", w, h),
-                    col, clip.proxy and 3 or 6}
+                    col, clip.proxy and 3 or 6, T.small}
             end
-            right[#right + 1] = {fmt_fps(f), col, 5}
-            if (clip.codec or "") ~= "" then right[#right + 1] = {clip.codec, col, 2} end
-            right[#right + 1] = {audio_summary(), col, 1}
+            right[#right + 1] = {fmt_fps(f), col, 5, T.small}
+            if (clip.codec or "") ~= "" then right[#right + 1] = {clip.codec, col, 2, T.small} end
+            right[#right + 1] = {audio_summary(), col, 1, T.small}
         end
+        local function item_w(it) return it.w or width(it[1], it[4]) end
+        local space, dot = width(" ", T.small), width("\194\183", T.small)
 
         -- drop the least important items until the rest fits
         local function total()
-            local w = 2 * L.pad - L.gap
-            for _, side in ipairs({left, right}) do
-                for _, it in ipairs(side) do w = w + width(it[1], L.fs) + L.gap end
-            end
+            local w = 2 * L.pad
+            for _, it in ipairs(left) do w = w + item_w(it) + L.gap end
+            for i, it in ipairs(right) do w = w + item_w(it) + (i > 1 and 2 * space + dot or 0) end
             return w + (#right > 0 and L.gap or 0)
         end
         while total() > W do
@@ -583,7 +653,7 @@ local function render()
             table.remove(side, at)
         end
 
-        L.tcbox = {0, 0, r(L.pad + width(tc_label() .. tc, L.fs) + L.gap + L.gap / 2), L.top_h}
+        L.tcbox = {0, 0, r(L.pad + item_w(left[1]) + L.gap + item_w(left[2]) + L.gap / 2), L.top_h}
         if in_box(L.tcbox, mouse.x, mouse.y) then
             if clip.label == "SRC" then
                 add(rect(L.tcbox[1], L.tcbox[2], L.tcbox[3], L.tcbox[4] - 1, C.hover))
@@ -594,21 +664,26 @@ local function render()
         end
         local x = L.pad
         for _, it in ipairs(left) do
-            add(text(r(x), cy, 4, L.fs, it[2], it[1]))
-            x = x + width(it[1], L.fs) + L.gap
+            add(text(r(x), cy, 4, it[4], it[2], it[1], nil, it.ass))
+            x = x + item_w(it) + L.gap
         end
         x = W - L.pad
         for i = #right, 1, -1 do
-            add(text(r(x), cy, 6, L.fs, right[i][2], right[i][1]))
-            x = x - width(right[i][1], L.fs) - L.gap
+            local it = right[i]
+            add(text(r(x), cy, 6, it[4], it[2], it[1]))
+            x = x - item_w(it) - space
+            if i > 1 then
+                add(text(r(x), cy, 6, T.small, C.dim, "\194\183"))
+                x = x - dot - space
+            end
         end
     else
         L.tcbox = {0, 0, 0, 0}
         local idle = mp.get_property_bool("idle-active")
         if notice then
-            add(text(L.pad, cy, 4, L.fs, C.err, shorten(notice, L.fs, W - 2 * L.pad)))
+            add(text(L.pad, cy, 4, T.body, C.err, shorten(notice, T.body, W - 2 * L.pad)))
         elseif not idle then
-            add(text(L.pad, cy, 4, L.fs, C.dim, "Loading\226\128\166"))
+            add(text(L.pad, cy, 4, T.body, C.dim, "Loading" .. ELLIPSIS))
         else
             -- empty player: the app's own header
             local d = r(4 * S)
@@ -617,11 +692,11 @@ local function render()
             add(shape(string.format("m %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d",
                 x - d, cy, x - d, cy - k, x - k, cy - d, x, cy - d, x + k, cy - d, x + d, cy - k, x + d, cy,
                 x + d, cy + k, x + k, cy + d, x, cy + d, x - k, cy + d, x - d, cy + k, x - d, cy), C.accent))
-            add(string.format("{\\q2\\an4\\pos(%d,%d)\\fn%s\\fs%d\\fsp%.1f\\bord0\\shad0\\1c%s}NILS-PLAYER"
-                .. "{\\fn%s\\fs%d\\fsp0\\1c%s}  %s",
-                x + r(16 * S), cy, TITLE_FONT, r(14 * 1.445 * S), 2 * S, C.text, FONT, L.pfs, C.dim, VERSION))
+            x = x + d + r(12 * S)
+            add(text(x, cy, 4, T.wordmark, C.text, "Nils-Player"))
+            add(text(r(x + width("Nils-Player", T.wordmark) + 12 * S), cy, 4, T.small, C.dim, VERSION))
             local s = "Drop a clip on the window"
-            if W > r(240 * S) + width(s, L.fs) then add(text(W - L.pad, cy, 6, L.fs, C.dim, s)) end
+            if W > r(240 * S) + width(s, T.body) then add(text(W - L.pad, cy, 6, T.body, C.dim, s)) end
         end
     end
 
@@ -635,7 +710,8 @@ local function render()
     if loaded and dur and dur > 0 then
         local px = x0 + r((x1 - x0) * math.min(1, math.max(0, pos / dur)))
         add(rect(x0, ty0, px, ty1, C.played))
-        add(rect(px - r(1 * S), L.scrub[2] + r(2 * S), px + r(1 * S) + 1, L.scrub[4] - r(2 * S), C.accent))
+        local px0 = px - math.floor(S)
+        add(rect(px0, L.scrub[2] + r(4 * S), px0 + r(2 * S), L.scrub[4] - r(4 * S), C.accent))
         -- hover position on the scrub bar: marker on the bar, timecode in the row below
         if not drag and in_box(L.scrub, mouse.x, mouse.y) and f then
             local hf = r(math.min(1, math.max(0, (mouse.x - x0) / (x1 - x0))) * dur * f)
@@ -676,22 +752,23 @@ local function render()
     -- shuttle state and hint (left), duration (right), as far as there is room beside the buttons
     local room = L.buttons[1].box[1] - L.gap - L.pad
     if loaded or hint then
-        local state = (not loaded and "") or paused and "PAUSED" or string.format("%s %gx", backward and "REV" or "PLAY", speed)
-        local state_w = r(width("PLAY 8x", L.fs)) + L.gap
-        if hint and width(hint, L.fs) + state_w <= room then
-            add(text(L.pad + state_w, L.row2_cy, 4, L.fs, C.dim, hint))
-        elseif hint and width(hint, L.fs_hint) <= room then
+        local state = (not loaded and "") or paused and "Paused" or string.format("%s %gx", backward and "Rev" or "Play", speed)
+        -- the hint starts after the widest state, so it does not move when the state changes
+        local state_w = r(math.max(width("Paused", T.label), width("Play 8x", T.label))) + L.gap
+        if hint and width(hint, T.small) + state_w <= room then
+            add(text(L.pad + state_w, L.row2_cy, 4, T.small, C.dim, hint))
+        elseif hint and width(hint, T.small) <= room then
             state = nil         -- too narrow for both: the hint takes its place while the mouse is there
-            add(text(L.pad, L.row2_cy, 4, L.fs_hint, C.dim, hint))
+            add(text(L.pad, L.row2_cy, 4, T.small, C.dim, hint))
         end
-        if state and width(state, L.fs) <= room then
-            add(text(L.pad, L.row2_cy, 4, L.fs, paused and C.dim or C.text, state))
+        if state and width(state, T.label) <= room then
+            add(text(L.pad, L.row2_cy, 4, T.label, paused and C.dim or C.text, state))
         end
         if loaded and dur and f then
             local room = L.right - L.transport_x1 - L.gap
             local tc = frames_to_tc(r(dur * f), rate, clip.drop)
-            local s = width("DUR " .. tc, L.fs) <= room and "DUR " .. tc or tc
-            if width(s, L.fs) <= room then add(text(L.right, L.row2_cy, 6, L.fs, C.dim, s)) end
+            local s = width("DUR " .. tc, T.small) <= room and "DUR " .. tc or tc
+            if width(s, T.small) <= room then add(text(L.right, L.row2_cy, 6, T.small, C.dim, s)) end
         end
     end
 
@@ -706,22 +783,19 @@ local function render()
         local y = p[2] + L.pad
         for i = panel.top, last do
             local row = rows[i]
+            local my = y + r(L.plh / 2)
             if row.header and row.header ~= "" then
-                -- section label: capitals, then a hairline
-                local s = row.header:upper()
-                add(string.format("{\\q2\\an4\\pos(%d,%d)\\fn%s\\fs%d\\fsp%.1f\\bord0\\shad0\\1c%s}%s",
-                    p[1] + L.pad, y + r(L.plh / 2), FONT, L.fs_label, S, C.text, esc(s)))
-                local x = r(p[1] + L.pad + width(s, L.fs_label) + len(s) * S + 8 * S)
-                if x < p[3] - L.pad then add(rect(x, y + r(L.plh / 2), p[3] - L.pad, y + r(L.plh / 2) + 1, C.sep)) end
+                -- section label: no capitals and no rule, the empty row above it separates
+                add(text(p[1] + L.pad, my, 4, T.label, C.dim, shorten(row.header, T.label, L.panel_w - 2 * L.pad)))
             elseif not row.header then
-                add(text(p[1] + L.pad, y, 7, L.pfs, C.dim, row[1]))
-                add(text(p[1] + L.pad + panel.name_w, y, 7, L.pfs, C.text, row[2]))
+                add(text(p[1] + L.pad, my, 4, T.small, C.dim, row[1]))
+                add(text(p[1] + L.pad + panel.name_w, my, 4, T.small, C.text, row[2]))
             end
             y = y + L.plh
         end
-        add(text(p[1] + L.pad, p[4] - L.pad, 1, L.pfs, C.dim,
+        add(text(p[1] + L.pad, p[4] - L.pad, 1, T.small, C.dim,
             shorten(string.format("%d-%d of %d \194\183 scroll \194\183 M closes", panel.top, last, #rows),
-                L.pfs, L.panel_w - 2 * L.pad)))
+                T.small, L.panel_w - 2 * L.pad)))
     end
 
     ov.res_x, ov.res_y = W, H
@@ -763,7 +837,7 @@ local function panel_open()
     if out and proxy.raw then
         -- proxy first, then the RAW original
         local raw = run({helper_path(), "report", proxy.raw})
-        out = "PROXY\n" .. out .. "\n\nRAW ORIGINAL\n" .. (raw or "(MediaInfo could not read the RAW file)")
+        out = "Proxy\n" .. out .. "\n\nRAW original\n" .. (raw or "(MediaInfo could not read the RAW file)")
     end
     out = out or "MediaInfo could not read this file"
     panel.lines, panel.rows = {}, nil

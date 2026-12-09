@@ -1,4 +1,4 @@
--- jkl.lua - JKL shuttle + frame stepping for mpv - v1.9
+-- jkl.lua - JKL shuttle + frame stepping for mpv - v1.10
 
 local speeds = {1, 2, 4, 8}
 local dir = 0   -- 1 = forward, -1 = backward, 0 = stopped
